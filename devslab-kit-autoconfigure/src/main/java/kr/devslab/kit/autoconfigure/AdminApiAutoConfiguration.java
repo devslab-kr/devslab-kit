@@ -1,7 +1,10 @@
 package kr.devslab.kit.autoconfigure;
 
 import java.time.Clock;
+import kr.devslab.kit.access.core.repository.JpaPlatformGroupRoleRepository;
 import kr.devslab.kit.access.core.repository.JpaPlatformPermissionRepository;
+import kr.devslab.kit.access.core.repository.JpaPlatformRolePermissionRepository;
+import kr.devslab.kit.access.core.repository.JpaPlatformUserRoleRepository;
 import kr.devslab.kit.access.core.repository.JpaPlatformRoleRepository;
 import kr.devslab.kit.access.core.service.PermissionAdminService;
 import kr.devslab.kit.access.core.service.RoleAdminService;
@@ -42,20 +45,36 @@ public class AdminApiAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    public RoleAdminService roleAdminService(JpaPlatformRoleRepository repository, Clock clock) {
-        return new RoleAdminService(repository, clock);
+    public RoleAdminService roleAdminService(
+            JpaPlatformRoleRepository repository,
+            JpaPlatformUserRoleRepository userRoles,
+            JpaPlatformRolePermissionRepository rolePermissions,
+            JpaPlatformGroupRoleRepository groupRoles,
+            Clock clock,
+            ApplicationEventPublisher eventPublisher
+    ) {
+        return new RoleAdminService(repository, userRoles, rolePermissions, groupRoles, clock, eventPublisher);
     }
 
     @Bean
     @ConditionalOnMissingBean
-    public PermissionAdminService permissionAdminService(JpaPlatformPermissionRepository repository, Clock clock) {
-        return new PermissionAdminService(repository, clock);
+    public PermissionAdminService permissionAdminService(
+            JpaPlatformPermissionRepository repository,
+            JpaPlatformRolePermissionRepository rolePermissions,
+            Clock clock,
+            ApplicationEventPublisher eventPublisher
+    ) {
+        return new PermissionAdminService(repository, rolePermissions, clock, eventPublisher);
     }
 
     @Bean
     @ConditionalOnMissingBean
-    public MenuAdminService menuAdminService(JpaPlatformMenuRepository repository, Clock clock) {
-        return new MenuAdminService(repository, clock);
+    public MenuAdminService menuAdminService(
+            JpaPlatformMenuRepository repository,
+            Clock clock,
+            ApplicationEventPublisher eventPublisher
+    ) {
+        return new MenuAdminService(repository, clock, eventPublisher);
     }
 
     @Bean

@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 
 /**
@@ -34,6 +35,7 @@ import org.springframework.test.context.TestPropertySource;
  */
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest
+@ActiveProfiles("local") // config sync starts only under an allowed profile (ADR 0003 section 5)
 @TestPropertySource(properties = "devslab.kit.config-sync.enabled=true")
 class ConfigSyncTests {
 

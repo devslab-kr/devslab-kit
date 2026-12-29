@@ -3,6 +3,7 @@ package kr.devslab.kit.admin;
 import jakarta.validation.ConstraintViolationException;
 import kr.devslab.kit.access.PermissionDeniedException;
 import kr.devslab.kit.identity.AccountLoginException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -39,6 +40,18 @@ public class AdminApiExceptionHandler {
     @ExceptionHandler(IllegalStateException.class)
     public ProblemDetail handleConflict(IllegalStateException ex) {
         return problem(HttpStatus.CONFLICT, "Conflict", ex.getMessage());
+    }
+
+    /**
+     * A write that the database refused: a foreign key that points at nothing, a duplicate
+     * key. The services check for these first, so this is what is left when two requests
+     * race. The database's own message names tables and constraints and is not passed on.
+     */
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ProblemDetail handleDataIntegrity(DataIntegrityViolationException ex) {
+        return problem(HttpStatus.CONFLICT, "Conflict",
+                "The change conflicts with the current data: something it refers to does not exist, "
+                        + "or it already exists. Reload and try again.");
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

@@ -111,6 +111,15 @@ never cross the boundary.
   config arrives via the git-committed bundle applied on deploy (the seeding path), which
   is reviewed — not via an ad-hoc push from a developer's laptop.
 
+**As implemented.** The "explicit dev signal" is an allowlist of Spring profiles,
+`devslab.kit.config-sync.allowed-profiles`, default `[local, dev]`. With `enabled=true`
+startup fails unless an active profile is on the list (no active profile fails too), and
+`prod` / `production` fail even next to an allowed profile unless that name is itself
+listed. Export and import both require `admin.config.sync`, which no other permission
+implies and which the first-admin bootstrap grants to `PLATFORM_ADMIN`. Releases up to
+0.5.0 shipped a blocklist of the two production profile names and no permission check;
+that did not match this decision and was corrected.
+
 ### 6. Module placement / wire
 
 - Endpoints in `devslab-kit-admin-api` (`config/ConfigSyncController`); the

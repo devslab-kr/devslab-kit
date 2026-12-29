@@ -64,6 +64,14 @@ public class PlatformUserAccountEntity {
     @Column(name = "must_change_password", nullable = false)
     private boolean mustChangePassword;
 
+    /**
+     * When the password was last changed or reset, truncated to whole seconds (the
+     * precision of a JWT {@code iat}). {@code null} until the first change. A token issued
+     * before this instant is no longer accepted.
+     */
+    @Column(name = "credentials_changed_at")
+    private Instant credentialsChangedAt;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 

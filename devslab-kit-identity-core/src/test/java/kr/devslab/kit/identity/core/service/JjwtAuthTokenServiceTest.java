@@ -37,6 +37,17 @@ class JjwtAuthTokenServiceTest {
     }
 
     @Test
+    void verifyReturnsTheSubjectAndWhenTheTokenWasIssued() {
+        AuthToken token = service.issue(user(false));
+
+        var verified = service.verify(token.value()).orElseThrow();
+
+        assertThat(verified.user().loginId()).isEqualTo("admin");
+        assertThat(verified.issuedAt()).isEqualTo(Instant.parse("2026-05-31T00:00:00Z"));
+        assertThat(service.verify(token.value() + "x")).isEmpty();
+    }
+
+    @Test
     void roundTripsMustChangePasswordTrue() {
         AuthToken token = service.issue(user(true));
 

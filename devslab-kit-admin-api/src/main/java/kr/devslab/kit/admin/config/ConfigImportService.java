@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -13,6 +14,8 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import kr.devslab.kit.access.Role;
 import kr.devslab.kit.access.core.entity.PlatformPermissionEntity;
+import kr.devslab.kit.access.core.service.GroupRoleService;
+import kr.devslab.kit.access.core.service.GroupService;
 import kr.devslab.kit.access.core.service.PermissionAdminService;
 import kr.devslab.kit.access.core.service.RoleAdminService;
 import kr.devslab.kit.access.core.service.RolePermissionService;
@@ -43,19 +46,30 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p><strong>mirror</strong> makes the target match the bundle exactly: in addition to the
  * merge, it reconciles each role's grants (revoking permissions not in the bundle) and
- * <em>deletes</em> definitional entities absent from the bundle. There are no FK cascades
- * between roles/permissions/users, so deletes clean their own join rows:
+ * <em>deletes</em> definitional entities absent from the bundle:
  * <ul>
  *   <li><b>menus</b> — deleted leaf-first (a child before its parent);</li>
- *   <li><b>roles</b> — a role still assigned to any user is <em>skipped</em> (mirror never
- *       strips a user's role); otherwise its permission grants are revoked, then it is deleted;</li>
+ *   <li><b>roles</b> — a role still assigned to any user <em>or to any group</em>, of this
+ *       tenant or of another one, is <em>skipped</em> (mirror never strips an assignment;
+ *       groups are not part of the bundle, so a role reached only through a group is still
+ *       in use); otherwise it is deleted together with its permission grants;</li>
  *   <li><b>permissions</b> — revoked from this tenant's roles, then deleted. Note permissions
  *       are global (not tenant-scoped): mirror is intended for single-tenant-per-deployment use
  *       and is dev/staging-only (it is refused under a production profile).</li>
  * </ul>
  *
  * <p>Menus are processed parent-before-child on create so a bundle whose menus are in any
- * order still imports correctly.
+ * order still imports correctly. An existing menu is brought to exactly the bundle's state:
+ * its parent is changed when {@code parentCode} differs, and a {@code null} path, icon or
+ * required permission in the bundle clears the stored value. Applying the same bundle a
+ * second time therefore reports no changes.
+ *
+ * <p>A bundle is checked before anything is written, in a dry run too, and refused with an
+ * {@link IllegalArgumentException} that names the entry when a permission, role or menu has
+ * no code, a role has no name, a menu has no label or is listed twice, or the menus'
+ * {@code parentCode}s would close a loop (counting the stored parent of menus the bundle
+ * does not list). A menu in a loop has no root above it and would disappear from every
+ * user's menu together with everything below it.
  *
  * <p>Users are only touched when {@code includeUsers} is set, and only ever created — an
  * existing user is left untouched ({@code skipped}) and no password is ever carried: a
@@ -72,7 +86,13 @@ public class ConfigImportService {
     private final MenuAdminService menus;
     private final PlatformUserAccountAdminService userAccounts;
     private final UserRoleService userRoles;
+    private final GroupRoleService groupRoles;
 
+    /**
+     * Without the group-role service, mirror mode cannot see roles that are assigned to
+     * groups and will delete a role that users hold only through a group. Prefer the full
+     * constructor.
+     */
     public ConfigImportService(
             PermissionAdminService permissions,
             RoleAdminService roles,
@@ -81,6 +101,20 @@ public class ConfigImportService {
             PlatformUserAccountAdminService userAccounts,
             UserRoleService userRoles
     ) {
+        this(permissions, roles, rolePermissions, menus, userAccounts, userRoles, null, null);
+    }
+
+    public ConfigImportService(
+            PermissionAdminService permissions,
+            RoleAdminService roles,
+            RolePermissionService rolePermissions,
+            MenuAdminService menus,
+            PlatformUserAccountAdminService userAccounts,
+            UserRoleService userRoles,
+            GroupService groups,
+            GroupRoleService groupRoles
+    ) {
+        this.groupRoles = groupRoles;
         this.permissions = permissions;
         this.roles = roles;
         this.rolePermissions = rolePermissions;
@@ -99,6 +133,7 @@ public class ConfigImportService {
     public ImportResult apply(ConfigBundle bundle, String mode, boolean dryRun, boolean includeUsers) {
         boolean mirror = "mirror".equalsIgnoreCase(mode);
         TenantId tenant = TenantId.of(bundle.tenantId());
+        requireDefinedFields(bundle);
 
         Upsert perms = importPermissions(bundle.permissions(), dryRun);
         Upsert roleUpsert = importRoles(tenant, bundle.roles(), dryRun, mirror);
@@ -124,6 +159,69 @@ public class ConfigImportService {
                 ImportResult.Section.of(roleUpsert.created, roleUpsert.updated, roleDel.deleted, roleDel.skipped),
                 ImportResult.Section.of(menuUpsert.created, menuUpsert.updated, menuDel.deleted, menuDel.skipped),
                 users);
+    }
+
+    // ── Checks made before anything is written ───────────────────────────────
+
+    /**
+     * Refuses a bundle that leaves out something the database requires, naming the entry.
+     * Left unchecked, the write fails on a constraint when the transaction commits and the
+     * caller sees a server error that does not say which entry was wrong.
+     */
+    private static void requireDefinedFields(ConfigBundle bundle) {
+        for (PermissionDef def : bundle.permissions()) {
+            if (def == null || isBlank(def.code())) {
+                throw new IllegalArgumentException("A permission in the bundle has no code.");
+            }
+        }
+        for (RoleDef def : bundle.roles()) {
+            if (def == null || isBlank(def.code())) {
+                throw new IllegalArgumentException("A role in the bundle has no code.");
+            }
+            if (def.name() == null) {
+                throw new IllegalArgumentException("Role '" + def.code() + "' in the bundle has no name.");
+            }
+        }
+        Set<String> menuCodes = new HashSet<>();
+        for (MenuDef def : bundle.menus()) {
+            if (def == null || isBlank(def.code())) {
+                throw new IllegalArgumentException("A menu in the bundle has no code.");
+            }
+            if (def.label() == null) {
+                throw new IllegalArgumentException("Menu '" + def.code() + "' in the bundle has no label.");
+            }
+            if (!menuCodes.add(def.code())) {
+                throw new IllegalArgumentException(
+                        "Menu '" + def.code() + "' is listed more than once in the bundle.");
+            }
+        }
+    }
+
+    private static boolean isBlank(String value) {
+        return value == null || value.isBlank();
+    }
+
+    /**
+     * Follows {@code parentOf} upwards from each start code and refuses the bundle when a
+     * walk comes back to where it began.
+     */
+    private static void refuseParentCycle(
+            TenantId tenant, Iterable<String> starts, Function<String, String> parentOf) {
+        for (String start : starts) {
+            List<String> path = new ArrayList<>();
+            Set<String> seen = new HashSet<>();
+            String code = start;
+            while (code != null && seen.add(code)) {
+                path.add(code);
+                code = parentOf.apply(code);
+            }
+            if (start.equals(code)) {
+                path.add(start);
+                throw new IllegalArgumentException("Menu parent cycle in the bundle for tenant '"
+                        + tenant.value() + "': " + String.join(" -> ", path) + " (each menu followed by its "
+                        + "parent). A menu cannot sit below itself. Nothing was imported.");
+            }
+        }
     }
 
     // ── Upsert (create / update) ────────────────────────────────────────────
@@ -210,20 +308,66 @@ public class ConfigImportService {
     private Upsert importMenus(TenantId tenant, List<MenuDef> defs, boolean dryRun) {
         Map<String, PlatformMenuEntity> byCode = menus.listByTenant(tenant).stream()
                 .collect(Collectors.toMap(PlatformMenuEntity::getCode, Function.identity()));
+        Map<UUID, String> storedCodeById = new HashMap<>();
         Map<String, UUID> idByCode = new HashMap<>();
-        byCode.forEach((code, entity) -> idByCode.put(code, entity.getId()));
+        byCode.forEach((code, entity) -> {
+            storedCodeById.put(entity.getId(), code);
+            idByCode.put(code, entity.getId());
+        });
+        Function<String, String> storedParent = code -> {
+            PlatformMenuEntity entity = byCode.get(code);
+            return entity == null || entity.getParentId() == null
+                    ? null
+                    : storedCodeById.get(entity.getParentId());
+        };
+        Map<String, MenuDef> defByCode = new LinkedHashMap<>();
+        defs.forEach(def -> defByCode.put(def.code(), def));
+
+        // The parents the bundle asks for must not close a loop. Menus the bundle does not
+        // list keep their stored parent, and a loop can run through them.
+        refuseParentCycle(tenant, defByCode.keySet(),
+                code -> defByCode.containsKey(code) ? defByCode.get(code).parentCode() : storedParent.apply(code));
+
+        // A menu can be placed when its parent is stored already or is a new menu of this
+        // bundle that can itself be placed. The rest name a parent that exists nowhere and
+        // are left alone, as before.
+        Set<String> known = new HashSet<>(byCode.keySet());
+        boolean grew = true;
+        while (grew) {
+            grew = false;
+            for (MenuDef def : defs) {
+                if (!known.contains(def.code())
+                        && (def.parentCode() == null || known.contains(def.parentCode()))) {
+                    known.add(def.code());
+                    grew = true;
+                }
+            }
+        }
+        List<MenuDef> pending = defs.stream()
+                .filter(def -> known.contains(def.code())
+                        && (def.parentCode() == null || known.contains(def.parentCode())))
+                .collect(Collectors.toCollection(ArrayList::new));
+        Set<String> placeable = pending.stream().map(MenuDef::code).collect(Collectors.toSet());
+
+        // Where every menu will sit once this run is done: a placeable menu under the parent
+        // the bundle names, every other one where it is stored now. Checked again because a
+        // menu that is left alone keeps a stored parent the first check did not look at.
+        Function<String, String> finalParent = code ->
+                placeable.contains(code) ? defByCode.get(code).parentCode() : storedParent.apply(code);
+        refuseParentCycle(tenant, placeable, finalParent);
 
         Upsert out = new Upsert();
-        List<MenuDef> pending = new ArrayList<>(defs);
-
+        Set<String> pendingCodes = new HashSet<>(placeable);
         boolean progress = true;
         while (!pending.isEmpty() && progress) {
             progress = false;
             Iterator<MenuDef> it = pending.iterator();
             while (it.hasNext()) {
                 MenuDef def = it.next();
-                boolean parentReady = def.parentCode() == null || idByCode.containsKey(def.parentCode());
-                if (!parentReady) {
+                // Top-down: a menu is written only once everything above its final position
+                // is in place. That creates parents before children, and it keeps a reshuffle
+                // (a parent and its child swapping places) from passing through a loop.
+                if (hasPendingAncestor(def, pendingCodes, finalParent)) {
                     continue;
                 }
                 PlatformMenuEntity existing = byCode.get(def.code());
@@ -240,25 +384,41 @@ public class ConfigImportService {
                         idByCode.put(def.code(), createdEntity.getId());
                     }
                 } else {
-                    if (menuChanged(existing, def)) {
+                    UUID wantParentId = def.parentCode() == null ? null : idByCode.get(def.parentCode());
+                    if (menuChanged(existing, def, wantParentId)) {
                         out.updated.add(def.code());
                         if (!dryRun) {
-                            menus.update(MenuId.of(existing.getId()), def.label(), def.path(),
+                            // replace(), not update(): update() skips nulls, so it could neither
+                            // clear a field nor move the item, and the same diff came back on
+                            // every run.
+                            menus.replace(MenuId.of(existing.getId()), def.label(), def.path(),
+                                    wantParentId == null ? null : MenuId.of(wantParentId),
                                     def.displayOrder(), def.requiredPermissionCode(), def.icon());
                         }
                     }
-                    idByCode.put(def.code(), existing.getId());
                 }
                 it.remove();
+                pendingCodes.remove(def.code());
                 progress = true;
             }
         }
-        // pending leftovers reference a parent that is neither in the DB nor the bundle — skip them.
         return out;
     }
 
-    private boolean menuChanged(PlatformMenuEntity e, MenuDef def) {
-        return !Objects.equals(e.getLabel(), def.label())
+    private static boolean hasPendingAncestor(
+            MenuDef def, Set<String> pendingCodes, Function<String, String> finalParent) {
+        Set<String> seen = new HashSet<>();
+        for (String code = def.parentCode(); code != null && seen.add(code); code = finalParent.apply(code)) {
+            if (pendingCodes.contains(code)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean menuChanged(PlatformMenuEntity e, MenuDef def, UUID wantParentId) {
+        return !Objects.equals(e.getParentId(), wantParentId)
+                || !Objects.equals(e.getLabel(), def.label())
                 || !Objects.equals(e.getPath(), def.path())
                 || !Objects.equals(e.getIcon(), def.icon())
                 || !Objects.equals(e.getRequiredPermissionCode(), def.requiredPermissionCode())
@@ -348,29 +508,33 @@ public class ConfigImportService {
     }
 
     private Deletions deleteRolesNotIn(TenantId tenant, Set<String> keep, boolean dryRun) {
-        Set<UUID> assignedRoleIds = new HashSet<>();
-        for (UserAccountView user : userAccounts.listByTenant(tenant)) {
-            userRoles.findRoleIdsForUser(user.id()).forEach(rid -> assignedRoleIds.add(rid.value()));
-        }
         List<String> deleted = new ArrayList<>();
         List<String> skipped = new ArrayList<>();
         for (Role role : roles.listByTenant(tenant)) {
             if (keep.contains(role.code())) {
                 continue;
             }
-            if (assignedRoleIds.contains(role.id().value())) {
-                skipped.add(role.code()); // still assigned to a user — mirror won't strip it
+            if (isAssigned(role.id())) {
+                skipped.add(role.code()); // still assigned to a user or a group — mirror won't strip it
                 continue;
             }
             deleted.add(role.code());
             if (!dryRun) {
-                for (PermissionId pid : rolePermissions.findPermissionIdsForRole(role.id())) {
-                    rolePermissions.revoke(role.id(), pid);
-                }
-                roles.delete(role.id());
+                roles.delete(role.id()); // removes the role's grants and assignments with it
             }
         }
         return new Deletions(deleted, skipped);
+    }
+
+    /**
+     * Whether any user or group holds the role, asked by role id and not by walking this
+     * tenant's users and groups: an assignment can be made from another tenant, and deleting
+     * the role would cascade to it. Roles reached through a group count too. Groups are not
+     * in the bundle, so deleting such a role would silently take permissions away from the
+     * group's members.
+     */
+    private boolean isAssigned(RoleId roleId) {
+        return userRoles.isAssigned(roleId) || (groupRoles != null && groupRoles.isAssigned(roleId));
     }
 
     private Deletions deletePermissionsNotIn(TenantId tenant, Set<String> keep, boolean dryRun) {

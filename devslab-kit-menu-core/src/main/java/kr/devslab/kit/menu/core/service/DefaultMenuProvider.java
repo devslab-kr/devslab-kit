@@ -29,6 +29,6 @@ public class DefaultMenuProvider implements MenuProvider {
     public MenuTree menusFor(CurrentUser user) {
         List<PlatformMenuEntity> entities = repository.findAllByTenantIdOrderBySortOrderAsc(user.tenantId().value());
         MenuTree fullTree = treeBuilder.build(entities);
-        return filter.filter(fullTree);
+        return filter.filter(fullTree, user);
     }
 }

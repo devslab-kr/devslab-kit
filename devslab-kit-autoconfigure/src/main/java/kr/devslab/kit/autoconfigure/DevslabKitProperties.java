@@ -17,6 +17,7 @@ public class DevslabKitProperties {
     private final Audit audit = new Audit();
     private final Bootstrap bootstrap = new Bootstrap();
     private final OpenApi openApi = new OpenApi();
+    private final ConfigSync configSync = new ConfigSync();
 
     public Identity getIdentity() {
         return identity;
@@ -46,6 +47,43 @@ public class DevslabKitProperties {
         return openApi;
     }
 
+    public ConfigSync getConfigSync() {
+        return configSync;
+    }
+
+    /**
+     * Config sync (ADR 0003): export / import of the permission, role and menu model as a
+     * bundle. Off by default.
+     */
+    public static class ConfigSync {
+
+        /** Turns the {@code /admin/api/v1/config} endpoints on. */
+        private boolean enabled = false;
+
+        /**
+         * Spring profiles under which config sync may be enabled. With {@code enabled=true}
+         * the application starts only when one of these profiles is active; add a profile
+         * here to enable config sync deliberately in that environment.
+         */
+        private List<String> allowedProfiles = new ArrayList<>(List.of("local", "dev"));
+
+        public boolean isEnabled() {
+            return enabled;
+        }
+
+        public void setEnabled(boolean enabled) {
+            this.enabled = enabled;
+        }
+
+        public List<String> getAllowedProfiles() {
+            return allowedProfiles;
+        }
+
+        public void setAllowedProfiles(List<String> allowedProfiles) {
+            this.allowedProfiles = allowedProfiles;
+        }
+    }
+
     public static class Identity {
 
         private boolean enabled = true;
@@ -59,7 +97,11 @@ public class DevslabKitProperties {
         }
 
         public static class Jwt {
-            private String secret = "change-me-please-this-is-not-a-real-secret-32b!";
+            /**
+             * HS256 signing secret, at least 32 bytes of UTF-8. Required: there is no
+             * default, and the application refuses to start without one.
+             */
+            private String secret;
             private java.time.Duration ttl = java.time.Duration.ofHours(8);
             private String issuer = "devslab-kit";
 

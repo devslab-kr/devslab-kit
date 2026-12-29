@@ -12,7 +12,8 @@ kit의 **최초 관리자 부트스트랩**이 첫 부팅 때 쓸 수 있는 관
 `bootstrap.enabled = true`면, 시작 시 kit이 **멱등하게** (없을 때만) 생성합니다:
 
 1. 테넌트 `bootstrap.tenant-id`,
-2. 전체 `admin.*` 권한을 가진 `PLATFORM_ADMIN` 역할,
+2. 전체 `admin.*` 권한을 가진 `PLATFORM_ADMIN` 역할([설정 동기화](config-sync.md)용
+   `admin.config.sync` 포함),
 3. 그 역할을 가진 관리자 사용자(`bootstrap.admin-login-id`)를 해당 테넌트에.
 
 멱등이므로 켜 둬도 안전합니다 — 이후 부팅은 레코드를 찾고 아무것도 하지 않습니다.

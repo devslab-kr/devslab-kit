@@ -11,6 +11,207 @@ The library major aligns with the Spring Boot major: `4.x.y` targets Spring Boot
 
 ## [Unreleased]
 
+Security hardening. **Several entries below change behaviour and need action when you
+upgrade**; each one is labelled and gives the migration step.
+
+### Security
+- **BEHAVIOUR CHANGE: the JWT signing secret has no default.** Releases up to 0.5.0 fell
+  back to a published placeholder when `devslab.kit.identity.jwt.secret` was not set, so
+  an application that forgot the property signed tokens with a key anyone could read.
+  The application now fails at startup, naming the property, when the secret is missing,
+  shorter than 32 bytes, or equal to that placeholder. The example values that the
+  tutorial and the sample application have shown (`dev-only-change-me-32-bytes-minimum!`,
+  `dev-only-32byte-jwt-key-please-override!`) are just as public: they still work for
+  local development, and the application refuses to start with one of them while a
+  profile named `prod` or `production` (in any letter case) is active. The tutorial now
+  reads the secret from `DEVSLAB_JWT_SECRET`.
+  *Migration:* set `devslab.kit.identity.jwt.secret` to a random value of at least 32
+  bytes in every environment, tests included (for example `openssl rand -base64 48`). If
+  you were running on the placeholder, treat every token issued so far as forgeable;
+  changing the secret invalidates them.
+- **BEHAVIOUR CHANGE: config sync requires a permission and an allowed profile.**
+  `GET /config/export` and `POST /config/import` were reachable by any authenticated
+  caller. They now require `admin.config.sync` (`401` without a token, `403` without the
+  permission). The first-admin bootstrap grants it to `PLATFORM_ADMIN`, on existing
+  installations too. The environment guard is now an allowlist
+  (`devslab.kit.config-sync.allowed-profiles`, default `[local, dev]`) instead of a
+  blocklist of `prod` / `production`: with `enabled=true` the application fails at startup
+  unless an active profile is on the list, and an environment with **no** active profile
+  no longer starts. A profile named `prod` or `production` blocks the feature in any
+  letter case (`Prod`, `PRODUCTION`), also next to an allowed profile, unless that name
+  is on the list spelled the same way.
+  *Migration:* grant `admin.config.sync` to the roles that should use config sync (nothing
+  to do for `PLATFORM_ADMIN` when the bootstrap is enabled). If you enable config sync
+  outside `local` / `dev`, list that profile in `allowed-profiles`, or run with one of the
+  default profiles.
+- **BEHAVIOUR CHANGE: failed sign-ins are now counted, and accounts lock.** The failure
+  counter and the lock were written inside the transaction that the rejected sign-in then
+  rolled back, so `max-failed-attempts` and `lockout-duration` never took effect. The
+  bookkeeping now commits even though the sign-in throws: the configured number of
+  failures locks the account, `lockedUntil` is honoured, and a successful sign-in resets
+  the counter. The account row is locked in the database for the length of an attempt, so
+  wrong passwords sent in parallel are counted one by one: the account locks after exactly
+  `max-failed-attempts` of them and no further password is compared while the lock lasts.
+  Sign-in attempts for the same account therefore run one after another.
+  *Migration:* lockouts will now happen, with the defaults after 5 wrong passwords, for 15
+  minutes. Review `devslab.kit.identity.max-failed-attempts` and `lockout-duration`
+  before you upgrade, tell your support team to expect locked accounts, and unlock one
+  early with `PUT /admin/api/v1/users/{id}/unlock` (or the console), which also clears the
+  counter.
+  *Open sessions:* this temporary lock refuses new sign-ins (`401`) until `lockedUntil`
+  passes. It does **not** end sessions that are already open. Anyone who knows a login id
+  can cause it with a few wrong passwords, and a lock that also signed the user out would
+  let a stranger end any user's session at will. A lock set by an administrator
+  (`PUT /users/{id}/lock`) is different: it has no end time, ends open sessions at their
+  next request, replaces a temporary lock, and stays until someone unlocks the account.
+  *Note:* if you call `LocalLoginService.login` inside your own transaction and roll that
+  transaction back, the bookkeeping is rolled back with it.
+- **BEHAVIOUR CHANGE: a token stops working when its account does.** A token used to stay
+  valid until it expired, even after the account was deleted, disabled or locked, or its
+  password was changed or reset. Each admin API request now checks the account (one
+  primary-key query, not cached) and answers `401` when the account is gone, not `ACTIVE`,
+  locked, or has changed its password since the token was issued. `auth/change-password`
+  returns a fresh token for the session that made the change.
+  *Migration:* clients must handle `401` by signing in again. A token signed for a user id
+  that is not in `platform_user_account` is no longer accepted by the admin API. A custom
+  `AuthTokenService` should implement the new `verify(String)` so the issue time is known;
+  with the default implementation, tokens of an account are rejected once that account has
+  ever changed its password. Token timestamps have one-second precision, so a token issued
+  in the same second as a password change, just before it, remains valid. The comparison
+  uses the application's clock, so nodes whose clocks disagree widen that window by the
+  difference.
+  *Which lock ends sessions:* only an administrator's lock (`PUT /users/{id}/lock`). The
+  temporary lock that failed sign-ins set refuses new sign-ins and leaves open sessions
+  alone; see the next entry.
+- **BEHAVIOUR CHANGE: unauthenticated admin API requests get `401`, not `403`.** A request
+  with no token, or with one that is invalid, expired or no longer usable, is answered
+  `401`; `403` now always means "authenticated but not permitted".
+  *Migration:* clients that treated `403` as "sign in again" should do so on `401`.
+- **Deleting a role, permission or user no longer leaves grants behind.** Deleting a role
+  left its user assignments, group assignments and permission grants in place, and
+  holders kept the role's permissions. The services now delete dependent rows in the same
+  transaction, the permission query ignores grants whose role no longer exists, and
+  deleting a user removes that user's role assignments and group memberships.
+- **BEHAVIOUR CHANGE: users of a suspended tenant cannot sign in.** Sign-in is refused
+  (`401`, reason `TENANT_NOT_ACTIVE`) when the tenant is registered and its status is not
+  `ACTIVE`. Tokens issued before the suspension keep working until they expire. A tenant
+  whose row is *deleted* is not blocked: the registry is optional, so an id with no row is
+  let through. Suspend or archive a tenant to keep its users out.
+  *Migration:* code that switches over `LoginFailureReason` needs a branch for the new
+  constant.
+- **The login failure metric cannot be used to create unbounded series.**
+  `devslab.identity.login.failure` was tagged with the tenant id taken from the
+  unauthenticated request. The tag is now the tenant id only for the default tenant or a
+  registered one, and `unknown` otherwise.
+- **BEHAVIOUR CHANGE for custom `PermissionChecker` implementations: implement
+  `permissionCodesOf(UserId)`.** The menu tree is now filtered for the user passed to
+  `menusFor(user)` instead of the caller on the current thread (computing a menu for
+  someone else used to return the caller's view), and the kit's menu filter asks the
+  checker for that user's permissions through this new method. Its default implementation
+  throws `UnsupportedOperationException`, so a checker that does not override it breaks
+  every `menusFor(...)` call. The application logs a warning at startup that names the
+  class; it still starts, because an application that never asks the kit for a menu is not
+  affected.
+  *Migration:* implement `permissionCodesOf(UserId)` in your `PermissionChecker`, or set
+  `devslab.kit.menu.enabled=false` if you do not use the kit's menus.
+
+### Fixed
+- **`TenantContextHolder` is populated.** Nothing ever set it, so `current()` was always
+  empty. A servlet filter now binds the resolved tenant for each request and clears it
+  afterwards; with a valid kit token the token's tenant is used. The filter runs before
+  Spring Security (order -101) and clears the holder when the request ends, so it
+  overrides a filter of your own that ran earlier. If you populated the holder yourself,
+  remove that code and supply a `TenantResolver` bean, or define your own
+  `TenantContextFilter` bean, which replaces the kit's. The holder says which tenant the
+  request names, not that the caller may act for it: with the `header` and `subdomain`
+  resolvers, and for any request without a valid kit token, the value comes from the
+  request itself. Authorize separately.
+- **The menu cache is evicted when menus or grants change.** Previously a user kept a
+  stale menu until the cache entry expired. The whole menu cache is cleared after the
+  changing transaction commits, once per transaction however many changes it made, and
+  not at all when it rolls back. With the in-memory cache eviction is per node; use Redis
+  when you run more than one. A menu read that started before the commit can still store
+  the tree it built from the old state; that entry lasts until the next change or until it
+  expires.
+- **Config import is idempotent.** A menu whose parent changed is now moved, fields the
+  bundle leaves empty (`path`, `icon`, `requiredPermissionCode`) are cleared instead of
+  being reported as updated on every run without being written, and `mirror` no longer
+  deletes a role that is still held: through a group, or by a user or group of another
+  tenant. Applying the same bundle twice reports no changes the second time.
+  **BEHAVIOUR CHANGE:** `merge` now clears a menu's `path`, `icon` and
+  `requiredPermissionCode` when the bundle leaves them empty, and moves a menu with no
+  `parentCode` to the root. A bundle is the full definition of each menu it lists.
+  **BEHAVIOUR CHANGE:** an import whose menus would form a parent loop (`a` under `b`,
+  `b` under `a`, any length, also through the stored parent of a menu the bundle does not
+  list) is refused as a whole with `400`, in a dry run too, and nothing is written. Such a
+  loop used to be imported, and its menus then vanished from every user's menu because
+  the tree is built from the roots. `MenuAdminService.replace` refuses to move a menu
+  under one of its own descendants for the same reason. A bundle entry without a required
+  field (a permission, role or menu without `code`, a role without `name`, a menu without
+  `label`) or a menu listed twice is also refused with `400` and a message that names the
+  entry, instead of failing on a database constraint with `500`.
+  *Migration:* fix the bundle the message names.
+- **`PermissionDeniedException` is a `403` from any controller.** Thrown from a
+  controller outside the kit's package it surfaced as a `500`. An application's own
+  handler for the exception still takes precedence.
+
+### Changed
+- **Database migrations `V12` and `V13`** (applied automatically by the kit's Flyway run).
+  `V12` deletes role assignments, group-role assignments and permission grants that point
+  at a role or permission that no longer exists, then adds foreign keys with
+  `ON DELETE CASCADE` from those tables to `platform_role` and `platform_permission`. It
+  is safe on a database that already contains such orphans. `V13` adds the nullable column
+  `platform_user_account.credentials_changed_at`.
+  **If the kit's Flyway run is not active** (`spring.flyway.enabled=false`, or you
+  apply the kit's scripts with your own tooling), apply `V12` and `V13` by hand before you
+  start the new version: it reads `credentials_changed_at` on every authenticated request.
+  **BEHAVIOUR CHANGE:** assigning or granting with the id of a role, permission or group
+  that does not exist is refused instead of storing a dangling row.
+  `POST /roles/{id}/permissions/{permissionId}`, `POST /roles/{id}/users/{userId}`,
+  `POST /groups/{id}/roles/{roleId}` and `POST /groups/{id}/members/{userId}` answer
+  `400` with a message that names the missing role, permission or group, and the services
+  behind them throw `IllegalArgumentException`. Any other constraint violation that
+  reaches the admin API (two requests creating the same thing at once, for example) is
+  answered `409` instead of `500`, without the database's message.
+  *Migration:* clients that sent unknown ids and expected success must send existing ones.
+  No foreign key is added on `user_id` columns, the user id is not checked, and rows for
+  unknown user ids are not deleted, because users may live in an external identity
+  provider.
+- **BEHAVIOUR CHANGE: `JwtAuthenticationFilter` constructor.** It is now
+  `(AuthTokenService, JpaPlatformPermissionRepository, TokenAccountVerifier, TenantContextHolder)`;
+  the two-argument constructor was removed so that a filter cannot be built without the
+  account check.
+  *Migration:* if you construct the filter yourself, inject the kit's
+  `TokenAccountVerifier` bean and pass the `TenantContextHolder` (or `null`).
+- The access, role, permission and menu admin services have new constructors taking an
+  `ApplicationEventPublisher`. The previous constructors remain, but services built with
+  them do not announce changes, so the menu cache is not evicted for those changes.
+  `ConfigImportService` has a new constructor taking the group services; with the previous
+  one `mirror` only sees direct user assignments.
+- `PUT /users/{id}/unlock` (`PlatformUserAccountAdminService.unlock`) now also clears the
+  failed sign-in counter and `lockedUntil`, so the next wrong password counts as the first.
+  `PUT /users/{id}/lock` clears `lockedUntil`, so an administrator's lock does not lapse
+  when an earlier temporary lock would have.
+- `IdentityAutoConfiguration.authTokenService` takes the `Environment` as a third
+  argument. The two-argument method remains for code that calls it directly; it cannot
+  see the active profiles, so it does not apply the production check on example secrets.
+
+### Added
+- `devslab.kit.config-sync.allowed-profiles`.
+- `AuthTokenService.verify(String)` and `VerifiedAuthToken`, `TokenAccountVerifier`,
+  `LoginFailureReason.TENANT_NOT_ACTIVE`, `PermissionChecker.permissionCodesOf(UserId)`,
+  `MenuAdminService.replace(...)`, `TenantContextFilter`, and the events
+  `AccessGrantsChangedEvent`, `MenuChangedEvent` and `UserAccountDeletedEvent`.
+- `UserRoleService.isAssigned(RoleId)`, `GroupRoleService.isAssigned(RoleId)` and
+  `JpaPlatformUserAccountRepository.findForSignIn(tenantId, loginId)` (the row-locking
+  lookup that sign-in uses).
+
+### Documentation
+- The README and the configuration reference now state that `mustChangePassword` is
+  enforced by the bundled console only; the API does not refuse requests because of it.
+- The admin API reference warns that `admin.*` permissions are platform-wide: granting
+  them to a tenant-level user gives access to every tenant.
+
 ## [0.5.0] — 2026-06-03
 
 ### Added

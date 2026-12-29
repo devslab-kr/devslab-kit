@@ -39,11 +39,25 @@
 
 | 속성 | 타입 | 기본값 | 설명 |
 | --- | --- | --- | --- |
-| `jwt.secret` | string | — | HMAC-SHA256 서명 키. **32바이트 이상**이어야 하고 운영에서 반드시 설정. 기본값 없음 — 직접 제공. |
+| `jwt.secret` | string | — | HMAC-SHA256 서명 키. **필수, 32바이트 이상.** 기본값이 없습니다. 값이 없거나, 32바이트보다 짧거나, 0.5.0까지 기본값으로 배포되던 플레이스홀더(`change-me-please-this-is-not-a-real-secret-32b!`)이면 이 프로퍼티 이름을 알려 주며 기동에 실패합니다. |
 | `jwt.issuer` | string | `devslab-kit` | JWT `iss` 클레임 값; 파싱 시 일치하지 않으면 토큰 거부. |
 | `jwt.ttl` | duration | `PT8H` | 발급된 액세스 토큰의 유효 시간. |
 | `max-failed-attempts` | int | `5` | 계정이 잠기기까지 허용하는 연속 로그인 실패 횟수. |
 | `lockout-duration` | duration | `PT15M` | 임계치 도달 후 계정이 잠긴 채 유지되는 시간. |
+
+`max-failed-attempts`와 `lockout-duration`은 로그인 서비스가 강제합니다. 로그인 자체는 거부되더라도
+실패 횟수는 기록되고, 임계치에 이르면 계정이 잠기며, 로그인에 성공하면 횟수가 0으로 돌아갑니다.
+같은 계정에 대한 시도는 한 번에 하나씩 처리되므로, 틀린 비밀번호를 동시에 보내도 임계치보다 많이
+시도할 수 없습니다. 잠겨 있는 동안에는 올바른 비밀번호로도 로그인이 `401`입니다. 이 잠금은 이미
+열린 세션을 끝내지 **않습니다**. 세션을 끝내는 것은 관리자가 건 잠금뿐입니다.
+`PUT /admin/api/v1/users/{id}/unlock`은 두 잠금을 모두 풀고 실패 횟수를 지웁니다.
+
+!!! note "토큰은 요청마다 계정 상태와 대조합니다"
+    admin API는 토큰의 계정이 아직 존재하고, `ACTIVE`이고, 관리자가 잠그지 않았으며, 토큰이 그
+    계정의 마지막 비밀번호 변경이나 초기화보다 나중에 발급된 경우에만 토큰을 받아들입니다. 따라서
+    admin API로 계정을 삭제, 비활성화, 잠금 처리하거나 비밀번호를 바꾸면 토큰 만료를 기다리지
+    않고 다음 요청부터 세션이 끝납니다. 로그인 실패로 걸린 일시 잠금은 세션을 끝내지 않습니다.
+    [Admin REST API](admin-api.md#authentication) 참고.
 
 [접근 제어 가이드](../guides/access.md) 참고.
 
@@ -95,7 +109,7 @@
 | `admin-login-id` | string | `admin` | 시드되는 관리자의 로그인 id. |
 | `admin-password` | string | — | 관리자 비밀번호. **비우면** 강력한 랜덤 비밀번호를 생성해 시작 시 **한 번** 로깅. |
 | `admin-email` | string | — | 시드 관리자의 선택적 이메일. |
-| `must-change-password` | boolean | `true` | 첫 로그인 시 새 비밀번호 설정 강제. |
+| `must-change-password` | boolean | `true` | 시드된 관리자가 새 비밀번호를 설정해야 한다고 표시합니다. 무엇이 이를 강제하는지는 아래 안내를 보세요. |
 | `seed.permissions` | list | `[]` | 부팅 시 생성할 권한 코드(멱등). |
 | `seed.roles` | map | `{}` | 역할 코드 → 권한 코드; 역할을 생성하고 나열된 권한을 부여. |
 
@@ -122,8 +136,39 @@ devslab:
     두거나, 끄고 최초 관리자를 out-of-band로 프로비저닝하세요. `prod` / `production`
     프로파일에서는 kit이 **약한 부트스트랩 비밀번호를 거부**합니다.
 
+!!! warning "`mustChangePassword`는 API가 아니라 클라이언트가 강제합니다"
+    이 플래그는 계정에 저장되고, `auth/login` 응답과 토큰에 실려 나갑니다. 번들 admin 콘솔은 이
+    값을 읽어 다른 화면보다 먼저 비밀번호 변경 화면으로 보냅니다. **서버는 플래그가 켜져 있는
+    동안에도 다른 요청을 거부하지 않습니다.** 비밀번호를 아직 바꾸지 않은 사용자의 토큰도 그
+    사용자의 권한이 허용하는 모든 엔드포인트에서 받아들여집니다. 직접 클라이언트를 만들거나 API를
+    바로 호출한다면 변경을 강제하는 일은 여러분 몫입니다. 사용자가 `auth/change-password`로
+    자기 비밀번호를 바꾸면 플래그가 꺼집니다.
+
 [최초 관리자 부트스트랩 가이드](../guides/bootstrap.md),
 [ADR 0001](../adr/0001-bootstrap-admin.md) 참고.
+
+## 설정 동기화 — `devslab.kit.config-sync.*` { #config-sync }
+
+| 속성 | 타입 | 기본값 | 설명 |
+| --- | --- | --- | --- |
+| `enabled` | boolean | `false` | export/import 엔드포인트를 켭니다. `false`인 동안에는 아무것도 등록되지 않습니다. |
+| `allowed-profiles` | list | `[local, dev]` | 설정 동기화가 기동할 수 있는 Spring 프로파일. `enabled=true`일 때 활성 프로파일 중 하나라도 이 목록에 없으면 **기동에 실패**합니다. 활성 프로파일이 아예 없어도 실패합니다. 이 속성을 지정하면 기본 목록을 대체합니다. |
+
+`prod`와 `production`은 허용된 프로파일과 함께 켜져 있어도 거부됩니다(`dev,prod`는 실패).
+그 이름을 목록에 직접 넣은 경우만 예외입니다. 다른 환경에서 설정 동기화를 쓰려면 그 환경의
+프로파일을 의도적으로 목록에 넣으세요:
+
+```yaml
+# application-staging.yml
+devslab:
+  kit:
+    config-sync:
+      enabled: true
+      allowed-profiles: [local, dev, staging]
+```
+
+두 엔드포인트 모두 `admin.config.sync` 권한도 요구합니다.
+[설정 동기화 가이드](../guides/config-sync.md) 참고.
 
 ## OpenAPI / Swagger UI — `devslab.kit.openapi.*` { #openapi }
 

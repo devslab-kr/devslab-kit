@@ -20,6 +20,7 @@ import kr.devslab.kit.identity.AuthToken;
 import kr.devslab.kit.identity.AuthTokenService;
 import kr.devslab.kit.identity.CurrentUser;
 import kr.devslab.kit.identity.UserStatus;
+import kr.devslab.kit.identity.VerifiedAuthToken;
 
 public class JjwtAuthTokenService implements AuthTokenService {
 
@@ -68,6 +69,11 @@ public class JjwtAuthTokenService implements AuthTokenService {
 
     @Override
     public Optional<CurrentUser> parse(String token) {
+        return verify(token).map(VerifiedAuthToken::user);
+    }
+
+    @Override
+    public Optional<VerifiedAuthToken> verify(String token) {
         if (token == null || token.isBlank()) {
             return Optional.empty();
         }
@@ -97,7 +103,8 @@ public class JjwtAuthTokenService implements AuthTokenService {
                     roles,
                     mustChangePassword != null && mustChangePassword
             );
-            return Optional.of(user);
+            Date issuedAt = claims.getIssuedAt();
+            return Optional.of(new VerifiedAuthToken(user, issuedAt == null ? null : issuedAt.toInstant()));
         } catch (JwtException | IllegalArgumentException ex) {
             return Optional.empty();
         }

@@ -142,7 +142,7 @@ devslab:
       default-tenant-id: default
     identity:
       jwt:
-        secret: dev-only-change-me-32-bytes-minimum!   # ≥ 32 bytes; use a secret in prod
+        secret: ${DEVSLAB_JWT_SECRET}   # required, 32+ bytes; set it before you run (see below)
         ttl: PT8H              # access token lifetime (ISO-8601 duration)
     cache:
       type: in-memory          # in-memory | redis | none
@@ -153,8 +153,20 @@ devslab:
       must-change-password: false
 ```
 
+The JWT signing secret is read from the `DEVSLAB_JWT_SECRET` environment variable; the
+application does not start without it. Generate one and export it in the shell you run
+the application from (in IntelliJ, add it to the run configuration's environment
+variables):
+
+```bash
+export DEVSLAB_JWT_SECRET="$(openssl rand -base64 48)"
+```
+
+Keep the same value between restarts, otherwise the tokens you already hold stop working.
+
 !!! warning "These are dev-only values"
-    In production: set a real `identity.jwt.secret`, and for the bootstrap either
+    In production: keep `identity.jwt.secret` in your secret store, never in the
+    repository, and for the bootstrap either
     set a strong `admin-password` (with `must-change-password: true`) or leave it
     blank to have a random one generated and logged once. See
     [Configuration](../reference/configuration.md#bootstrap).

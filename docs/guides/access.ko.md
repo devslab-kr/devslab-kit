@@ -93,6 +93,18 @@ class DocService {
 
 `hasPermission(Permission)`, `hasAnyPermission(Permission...)`,
 `hasAllPermissions(Permission...)`도 있습니다 — 예외 대신 분기하고 싶을 때 사용.
+이 메서드들은 모두 **로그인한 호출자** 기준으로 답합니다. 다른 사용자에 대해 물으려면(백그라운드
+작업, 관리 화면) 그 사용자의 유효 권한 코드를 돌려주는 `permissionCodesOf(UserId)`를 쓰세요.
+
+서블릿 웹 애플리케이션에서 잡히지 않은 `PermissionDeniedException`은 어느 컨트롤러에서 던져졌든
+(여러분의 컨트롤러 포함) `403`과 `ProblemDetail` 본문으로 응답됩니다. 다르게 응답하려면
+`@ExceptionHandler(PermissionDeniedException.class)`를 컨트롤러나 `@ControllerAdvice`에
+선언하세요. 여러분의 핸들러가 우선합니다.
+
+역할을 삭제하면 그 역할의 사용자 배정, 그룹 배정, 권한 부여가 같은 트랜잭션에서 함께 지워지고,
+권한을 삭제하면 그 권한의 부여가 지워집니다. 더 이상 존재하지 않는 것을 통해 권한이 남는 일이
+없습니다. 사용자를 삭제하면 그 사용자의 역할 배정과 그룹 소속이 지워집니다. 역할과 권한 쪽은
+데이터베이스의 외래 키로도 보장됩니다.
 
 ## 그룹
 

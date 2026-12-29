@@ -27,9 +27,10 @@ devslab:
 
     identity:
       jwt:
-        # 32+ byte key required by jjwt HS256. Override in prod via
-        # DEVSLAB_JWT_SECRET — the default below is sufficient for local
-        # development and the integration test setup, NOT for production.
+        # 32+ byte key required by jjwt HS256. Set DEVSLAB_JWT_SECRET everywhere
+        # but on a developer's machine. The fallback below is public: it is fine for
+        # local development and the integration tests, and the kit refuses to start
+        # with it while a prod / production profile is active.
         secret: ${DEVSLAB_JWT_SECRET:dev-only-32byte-jwt-key-please-override!}
         issuer: ${DEVSLAB_JWT_ISSUER:devslab-kit-sample}
         ttl: ${DEVSLAB_JWT_TTL:PT8H}

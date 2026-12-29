@@ -11,6 +11,7 @@ import kr.devslab.kit.tenant.core.FixedTenantResolver;
 import kr.devslab.kit.tenant.core.HeaderTenantResolver;
 import kr.devslab.kit.tenant.core.JwtTenantResolver;
 import kr.devslab.kit.tenant.core.SubdomainTenantResolver;
+import kr.devslab.kit.tenant.core.TenantContextFilter;
 import kr.devslab.kit.tenant.core.repository.JpaPlatformTenantRepository;
 import kr.devslab.kit.tenant.core.service.DefaultTenantService;
 import org.springframework.beans.factory.ObjectProvider;
@@ -19,8 +20,10 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.ImportRuntimeHints;
 
 @AutoConfiguration
@@ -66,6 +69,25 @@ public class TenantAutoConfiguration {
                             + "Add one and the @ConditionalOnMissingBean default will step aside."
             );
         };
+    }
+
+    /**
+     * Populates the {@link TenantContextHolder} for every servlet request and clears it
+     * afterwards. Boot registers a {@code Filter} bean with the servlet container itself.
+     */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
+    @ConditionalOnClass(name = {
+            "org.springframework.web.filter.OncePerRequestFilter",
+            "jakarta.servlet.Filter"
+    })
+    static class TenantContextFilterConfiguration {
+
+        @Bean
+        @ConditionalOnMissingBean
+        TenantContextFilter tenantContextFilter(TenantResolver resolver, TenantContextHolder holder) {
+            return new TenantContextFilter(resolver, holder);
+        }
     }
 
     @Bean

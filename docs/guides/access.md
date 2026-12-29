@@ -96,7 +96,20 @@ class DocService {
 
 Also available: `hasPermission(Permission)`, `hasAnyPermission(Permission...)`,
 `hasAllPermissions(Permission...)` — use these when you want to branch rather than
-throw.
+throw. All of these answer for the **signed-in caller**. To ask about another user (a
+background job, an admin screen), use `permissionCodesOf(UserId)`, which returns that
+user's effective permission codes.
+
+In a servlet web application an uncaught `PermissionDeniedException` is answered with
+`403` and a `ProblemDetail` body, from any controller, yours included. Declare your own
+`@ExceptionHandler(PermissionDeniedException.class)` (on the controller or in a
+`@ControllerAdvice`) to respond differently; yours takes precedence.
+
+Deleting a role removes its user assignments, group assignments and permission grants in
+the same transaction, and deleting a permission removes its grants, so nobody keeps a
+permission through something that no longer exists. Deleting a user removes that user's
+role assignments and group memberships. The database enforces the role and permission
+side with foreign keys as well.
 
 ## Groups
 

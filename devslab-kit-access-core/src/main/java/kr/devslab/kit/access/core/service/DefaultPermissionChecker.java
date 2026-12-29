@@ -7,6 +7,7 @@ import kr.devslab.kit.access.core.repository.JpaPlatformPermissionRepository;
 import kr.devslab.kit.access.policy.PolicyContext;
 import kr.devslab.kit.access.policy.PolicyDecision;
 import kr.devslab.kit.access.policy.PolicyEvaluator;
+import kr.devslab.kit.core.id.UserId;
 import kr.devslab.kit.identity.CurrentUserProvider;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -67,6 +68,15 @@ public class DefaultPermissionChecker implements PermissionChecker {
         }
         PolicyDecision decision = policyEvaluator.evaluate(policyName, context);
         return decision != PolicyDecision.DENY;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Set<String> permissionCodesOf(UserId userId) {
+        if (userId == null) {
+            return Set.of();
+        }
+        return permissionRepository.findCodesForUserId(userId.value());
     }
 
     private Set<String> currentPermissionCodes() {

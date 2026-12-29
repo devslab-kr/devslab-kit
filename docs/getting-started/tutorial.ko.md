@@ -139,7 +139,7 @@ devslab:
       default-tenant-id: default
     identity:
       jwt:
-        secret: dev-only-change-me-32-bytes-minimum!   # 32바이트 이상; 운영에선 시크릿 사용
+        secret: ${DEVSLAB_JWT_SECRET}   # 필수, 32바이트 이상; 실행 전에 설정 (아래 참고)
         ttl: PT8H              # 액세스 토큰 수명 (ISO-8601 duration)
     cache:
       type: in-memory          # in-memory | redis | none
@@ -150,8 +150,18 @@ devslab:
       must-change-password: false
 ```
 
+JWT 서명 시크릿은 `DEVSLAB_JWT_SECRET` 환경 변수에서 읽으며, 이 값이 없으면 애플리케이션이
+기동하지 않습니다. 하나 만들어서 애플리케이션을 실행할 셸에 export 하세요(IntelliJ에서는 실행
+구성의 환경 변수에 추가):
+
+```bash
+export DEVSLAB_JWT_SECRET="$(openssl rand -base64 48)"
+```
+
+재시작해도 같은 값을 쓰세요. 값이 바뀌면 이미 받은 토큰은 더 이상 동작하지 않습니다.
+
 !!! warning "이 값들은 개발 전용입니다"
-    운영에선: 실제 `identity.jwt.secret` 설정, bootstrap은 강한 `admin-password`(+
+    운영에선: `identity.jwt.secret`을 저장소가 아니라 시크릿 저장소에 두고, bootstrap은 강한 `admin-password`(+
     `must-change-password: true`)를 쓰거나 비워서 랜덤 생성·1회 로깅되게 하세요.
     [설정 레퍼런스](../reference/configuration.md) 참고.
 

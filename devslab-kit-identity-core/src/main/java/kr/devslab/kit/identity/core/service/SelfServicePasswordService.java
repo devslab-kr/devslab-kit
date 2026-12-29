@@ -2,6 +2,7 @@ package kr.devslab.kit.identity.core.service;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import kr.devslab.kit.core.id.UserId;
 import kr.devslab.kit.identity.AccountLoginException;
 import kr.devslab.kit.identity.LoginFailureReason;
@@ -57,6 +58,10 @@ public class SelfServicePasswordService {
 
         account.setPasswordHash(passwordHasher.hash(newRawPassword));
         account.setMustChangePassword(false);
-        account.setUpdatedAt(Instant.now(clock));
+        Instant now = Instant.now(clock);
+        // Whole seconds: a JWT's issued-at has second precision, and the token re-issued
+        // right after this change must not be older than the stamp.
+        account.setCredentialsChangedAt(now.truncatedTo(ChronoUnit.SECONDS));
+        account.setUpdatedAt(now);
     }
 }
