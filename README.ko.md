@@ -73,7 +73,7 @@ Open source by [데브스랩(DevsLab)](https://devslab.kr/).
 **Gradle (Kotlin DSL)**
 
 ```kotlin
-implementation("kr.devslab:devslab-kit-spring-boot-starter:0.5.0")
+implementation("kr.devslab:devslab-kit-spring-boot-starter:0.6.0")
 ```
 
 **Maven**
@@ -82,7 +82,7 @@ implementation("kr.devslab:devslab-kit-spring-boot-starter:0.5.0")
 <dependency>
   <groupId>kr.devslab</groupId>
   <artifactId>devslab-kit-spring-boot-starter</artifactId>
-  <version>0.5.0</version>
+  <version>0.6.0</version>
 </dependency>
 ```
 

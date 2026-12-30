@@ -11,6 +11,8 @@ The library major aligns with the Spring Boot major: `4.x.y` targets Spring Boot
 
 ## [Unreleased]
 
+## [0.6.0] — 2026-12-30
+
 Security hardening. **Several entries below change behaviour and need action when you
 upgrade**; each one is labelled and gives the migration step.
 

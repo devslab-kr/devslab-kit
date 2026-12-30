@@ -5,7 +5,7 @@
 
 ## 현재 상태
 
-`devslab-kit`은 Maven Central에 배포돼 있고 — 최신 **0.5.0** — 이 문서 사이트와 동반
+`devslab-kit`은 Maven Central에 배포돼 있고 — 최신 **0.6.0** — 이 문서 사이트와 동반
 [관리자 콘솔](https://github.com/devslab-kr/devslab-kit-admin-ui)을 함께 제공합니다. 플랫폼은
 그 범위 안에서 기능이 완성돼 있습니다:
 
@@ -14,6 +14,10 @@
 
 첫 릴리스(`0.1.0`) 이후 출시됨:
 
+- **보안 강화** (`0.6.0`): JWT 비밀키 필수화, 실제로 동작하는 로그인 잠금, 계정과 함께
+  끝나는 토큰, 설정 동기화 전용 권한, 고아 권한 행 제거. 업그레이드할 때 조치가 필요한
+  변경이 있으니 [변경 이력](https://github.com/devslab-kr/devslab-kit/blob/main/CHANGELOG.ko.md)을
+  먼저 읽어 주세요.
 - **환경 간 설정 동기화** (`0.4.0`) — 정의성 설정(권한·역할·메뉴; 옵트인 사용자)을 코드 기준
   번들로 export/import, `merge`/`mirror`, 기본 dry-run
   ([가이드](guides/config-sync.ko.md) · [ADR 0003](adr/0003-config-sync.ko.md)).

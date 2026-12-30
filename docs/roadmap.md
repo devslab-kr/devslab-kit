@@ -6,7 +6,7 @@ weigh in.
 
 ## Where it is today
 
-`devslab-kit` is published on Maven Central — latest **0.5.0** — alongside this
+`devslab-kit` is published on Maven Central — latest **0.6.0** — alongside this
 documentation site and the companion
 [admin console](https://github.com/devslab-kr/devslab-kit-admin-ui). The platform is
 feature-complete for its scope:
@@ -16,6 +16,10 @@ feature-complete for its scope:
 
 Shipped since the first release (`0.1.0`):
 
+- **Security hardening** (`0.6.0`): required JWT secret, working sign-in lockout,
+  tokens that end with their account, a permission for config sync and no orphaned
+  grants. Several changes need action; see the
+  [changelog](https://github.com/devslab-kr/devslab-kit/blob/main/CHANGELOG.md).
 - **Config sync across environments** (`0.4.0`) — export/import definitional config
   (permissions, roles, menus; opt-in users) as a code-keyed bundle, `merge`/`mirror`,
   dry-run by default ([guide](guides/config-sync.md) · [ADR 0003](adr/0003-config-sync.md)).
