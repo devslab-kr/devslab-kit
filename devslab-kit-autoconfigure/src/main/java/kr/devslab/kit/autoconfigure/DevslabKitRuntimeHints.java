@@ -1,5 +1,9 @@
 package kr.devslab.kit.autoconfigure;
 
+import kr.devslab.kit.access.event.AccessGrantsChangedEvent;
+import kr.devslab.kit.identity.core.repository.AccountSecurityState;
+import kr.devslab.kit.identity.event.UserAccountDeletedEvent;
+import kr.devslab.kit.menu.event.MenuChangedEvent;
 import kr.devslab.kit.access.core.entity.PlatformGroupEntity;
 import kr.devslab.kit.access.core.entity.PlatformGroupRoleEntity;
 import kr.devslab.kit.access.core.entity.PlatformPermissionEntity;
@@ -45,6 +49,11 @@ public class DevslabKitRuntimeHints implements RuntimeHintsRegistrar {
             LoginSucceededEvent.class,
             LoginFailedEvent.class,
             UserAccountCreatedEvent.class,
+            UserAccountDeletedEvent.class,
+            AccessGrantsChangedEvent.class,
+            MenuChangedEvent.class,
+            // JPQL constructor expression in JpaPlatformUserAccountRepository
+            AccountSecurityState.class,
     };
 
     @Override

@@ -6,20 +6,35 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import kr.devslab.kit.access.Group;
+import kr.devslab.kit.access.event.AccessGrantsChangedEvent;
 import kr.devslab.kit.access.core.entity.PlatformGroupEntity;
 import kr.devslab.kit.access.core.repository.JpaPlatformGroupRepository;
 import kr.devslab.kit.core.id.GroupId;
 import kr.devslab.kit.core.id.TenantId;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.annotation.Transactional;
 
 public class GroupService {
 
     private final JpaPlatformGroupRepository repository;
     private final Clock clock;
+    private final ApplicationEventPublisher eventPublisher;
 
+    /** Changes made through an instance built this way are not announced, so caches that depend on grants are not evicted. */
     public GroupService(JpaPlatformGroupRepository repository, Clock clock) {
+        this(repository, clock, null);
+    }
+
+    public GroupService(JpaPlatformGroupRepository repository, Clock clock, ApplicationEventPublisher eventPublisher) {
         this.repository = repository;
         this.clock = clock;
+        this.eventPublisher = eventPublisher;
+    }
+
+    private void grantsChanged(String source) {
+        if (eventPublisher != null) {
+            eventPublisher.publishEvent(new AccessGrantsChangedEvent(source));
+        }
     }
 
     @Transactional
@@ -49,6 +64,7 @@ public class GroupService {
     @Transactional
     public void delete(GroupId id) {
         repository.deleteById(id.value());
+        grantsChanged("group.delete");
     }
 
     @Transactional(readOnly = true)

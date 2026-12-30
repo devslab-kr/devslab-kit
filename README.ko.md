@@ -51,7 +51,7 @@ Open source by [데브스랩(DevsLab)](https://devslab.kr/).
 | **캐시** | 플러그형 캐시 — `in-memory` · `redis` · `none`. Redis 백엔드가 JSON 직렬화를 직접 책임지므로 `Serializable` 구현이나 직렬화기 배선이 필요 없습니다(ADR 0002). 사용자별 메뉴 캐시도 이 공유 매니저를 사용합니다. |
 | **최초 관리자 부트스트랩** | 첫 부팅 시 테넌트, `PLATFORM_ADMIN` 역할, `admin.*` 권한, 관리자 사용자를 멱등하게 생성 — opt-in, 프로퍼티 기반(ADR 0001). |
 | **관리자 REST API** | 위 모든 엔티티 + 진단 + 실시간 설정 뷰를 위한 `/admin/api/v1/**`. |
-| **설정 동기화** | 정의성 설정(권한·역할·메뉴) — 그리고 옵트인으로 사용자 — 을 환경 간에 코드 기준 export/import 번들로 승격: `merge` 또는 `mirror`, 먼저 dry-run. 기본 off, 운영 프로파일에선 기동 거부(ADR 0003). |
+| **설정 동기화** | 정의성 설정(권한, 역할, 메뉴) — 그리고 옵트인으로 사용자 — 을 환경 간에 코드 기준 export/import 번들로 승격: `merge` 또는 `mirror`, 먼저 dry-run. 기본 off, 허용된 프로파일(따로 지정하지 않으면 `local` / `dev`)에서만 기동하며 `admin.config.sync` 권한이 필요(ADR 0003). |
 | **OpenAPI / Swagger UI** | 스타터에 포함 — `/swagger-ui`가 관리자 API 그룹과 함께 자동으로 뜸, 설정 불필요. `openapi.enabled=false`로 끄거나, springdoc 의존성을 `exclude`해 jar 자체를 제거. |
 | **Override 친화적** | 모든 기본 빈이 `@ConditionalOnMissingBean` — 직접 선언하면 어느 조각이든 교체 가능. |
 | **GraalVM Native** | 리플렉션 중심 설계를 피하고, 샘플 앱이 `nativeCompile`을 검증. |
@@ -113,7 +113,7 @@ devslab:
       default-tenant-id: default
     identity:
       jwt:
-        secret: ${DEVSLAB_JWT_SECRET}   # HS256용 32바이트 이상 — 운영에서 설정
+        secret: ${DEVSLAB_JWT_SECRET}   # HS256용 32바이트 이상 — 모든 환경에서 필수
         ttl: PT8H
       max-failed-attempts: 5            # N회 실패 시 계정 잠금
       lockout-duration: PT15M
@@ -141,7 +141,7 @@ Docker Compose(Postgres + Redis)와 Testcontainers 기반 테스트까지 갖춘
 | `tenant.mode` | `single` | `single` 또는 `multi`. |
 | `tenant.default-tenant-id` | `default` | single 모드/폴백에 쓰는 테넌트. |
 | `tenant.resolver` | `fixed` | `fixed` · `header` · `jwt` · `subdomain`. |
-| `identity.jwt.secret` | — | HS256용 32바이트 이상 키. **운영 필수.** |
+| `identity.jwt.secret` | — | HS256용 32바이트 이상 키. **필수: 기본값이 없고, 설정하지 않으면 애플리케이션이 기동하지 않습니다.** |
 | `identity.jwt.issuer` | `devslab-kit` | JWT `iss` 클레임. |
 | `identity.jwt.ttl` | `PT8H` | 토큰 수명(ISO-8601 duration). |
 | `identity.max-failed-attempts` | `5` | 이 횟수만큼 실패하면 계정 잠금. |
@@ -156,7 +156,7 @@ Docker Compose(Postgres + Redis)와 Testcontainers 기반 테스트까지 갖춘
 | `bootstrap.enabled` | `false` | 첫 부팅 시 최초 관리자 생성. |
 | `bootstrap.admin-login-id` | `admin` | 최초 관리자 로그인 id. |
 | `bootstrap.admin-password` | — | 비우면 강력한 랜덤 비밀번호를 한 번 로깅. |
-| `bootstrap.must-change-password` | `true` | 첫 로그인 시 변경 강제. |
+| `bootstrap.must-change-password` | `true` | 시드된 관리자에게 비밀번호 변경이 필요하다는 표시를 답니다. 번들 콘솔이 변경을 강제하며, API 자체는 강제하지 않습니다(설정 레퍼런스 참고). |
 | `openapi.enabled` | `true` | Swagger UI / OpenAPI 노출(springdoc은 스타터에 포함됨). `false`로 비활성화(예: 프로덕션). |
 | `openapi.title` | `devslab-kit Admin API` | OpenAPI 문서 / Swagger UI에 표시될 제목. |
 

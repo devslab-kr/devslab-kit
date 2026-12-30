@@ -43,11 +43,28 @@ See the [Multi-tenancy guide](../guides/tenancy.md).
 
 | Property | Type | Default | Description |
 | --- | --- | --- | --- |
-| `jwt.secret` | string | — | HMAC-SHA256 signing key. **Must be ≥ 32 bytes** and set in production. No default — supply your own. |
+| `jwt.secret` | string | — | HMAC-SHA256 signing key. **Required, ≥ 32 bytes.** There is no default: the application fails at startup, naming this property, when it is missing, shorter than 32 bytes, or the placeholder that releases up to 0.5.0 shipped as the default (`change-me-please-this-is-not-a-real-secret-32b!`). |
 | `jwt.issuer` | string | `devslab-kit` | Value of the JWT `iss` claim; tokens are rejected on parse if it doesn't match. |
 | `jwt.ttl` | duration | `PT8H` | How long an issued access token stays valid. |
 | `max-failed-attempts` | int | `5` | Consecutive failed logins before the account is locked. |
 | `lockout-duration` | duration | `PT15M` | How long an account stays locked after hitting the threshold. |
+
+`max-failed-attempts` and `lockout-duration` are enforced by the login service: each failed
+sign-in is recorded even though the sign-in itself is rejected, the account locks at the
+threshold, and a successful sign-in resets the counter. Attempts for the same account are
+evaluated one at a time, so wrong passwords sent in parallel cannot get more guesses than
+the threshold allows. While the lock lasts, sign-in answers `401` even with the right
+password. This lock does **not** end sessions that are already open; only a lock set by
+an administrator does. `PUT /admin/api/v1/users/{id}/unlock` lifts either lock and clears
+the counter.
+
+!!! note "A token is checked against its account on every request"
+    The admin API accepts a token only while its account still exists, is `ACTIVE` and is not
+    locked by an administrator, and only if the token was issued after the account's last
+    password change or reset. Deleting, disabling or locking an account through the admin
+    API, or changing its password, therefore ends its sessions at the next request instead
+    of at token expiry. The temporary lock from failed sign-ins does not. See
+    [Admin REST API](admin-api.md#authentication).
 
 See the [Access guide](../guides/access.md).
 
@@ -101,7 +118,7 @@ opt in explicitly.
 | `admin-login-id` | string | `admin` | Login id of the seeded admin. |
 | `admin-password` | string | — | The admin's password. **Leave blank** to have a strong random one generated and logged **once** at startup. |
 | `admin-email` | string | — | Optional email for the seeded admin. |
-| `must-change-password` | boolean | `true` | Force the admin to set a new password on first login. |
+| `must-change-password` | boolean | `true` | Mark the seeded admin as having to set a new password. See the note below for what enforces it. |
 | `seed.permissions` | list | `[]` | Permission codes to create on boot (idempotent). |
 | `seed.roles` | map | `{}` | Role code → permission codes; the role is created and the listed permissions granted. |
 
@@ -130,8 +147,40 @@ devslab:
     out-of-band. Under a `prod` / `production` profile the kit **refuses a weak
     bootstrap password**.
 
+!!! warning "`mustChangePassword` is enforced by the client, not by the API"
+    The flag is stored on the account, returned by `auth/login` and carried in the token.
+    The bundled admin console reads it and sends the user to the change-password screen
+    before anything else. **The server does not refuse other requests while the flag is
+    set**: a token whose user still has to change their password is accepted by every
+    endpoint that user's permissions allow. If you build your own client, or call the API
+    directly, enforcing the change is your responsibility. The flag is cleared when the
+    user changes their own password through `auth/change-password`.
+
 See the [First-admin Bootstrap guide](../guides/bootstrap.md) and
 [ADR 0001](../adr/0001-bootstrap-admin.md).
+
+## Config sync — `devslab.kit.config-sync.*` { #config-sync }
+
+| Property | Type | Default | Description |
+| --- | --- | --- | --- |
+| `enabled` | boolean | `false` | Turns the export/import endpoints on. Nothing is registered while it is `false`. |
+| `allowed-profiles` | list | `[local, dev]` | Spring profiles config sync may start under. With `enabled=true` the application **fails at startup** unless at least one active profile is on this list; no active profile at all also fails. Setting the property replaces the default list. |
+
+`prod` and `production` are refused even next to an allowed profile (`dev,prod` fails),
+unless that name is itself on the list. To use config sync in another environment, list
+its profile deliberately:
+
+```yaml
+# application-staging.yml
+devslab:
+  kit:
+    config-sync:
+      enabled: true
+      allowed-profiles: [local, dev, staging]
+```
+
+Both endpoints also require the `admin.config.sync` permission. See the
+[Config Sync guide](../guides/config-sync.md).
 
 ## OpenAPI / Swagger UI — `devslab.kit.openapi.*` { #openapi }
 

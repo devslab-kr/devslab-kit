@@ -16,6 +16,7 @@ public interface JpaPlatformPermissionRepository extends JpaRepository<PlatformP
     @Query(value = """
             SELECT DISTINCT p.code FROM platform_permission p
             JOIN platform_role_permission rp ON rp.permission_id = p.id
+            JOIN platform_role r ON r.id = rp.role_id
             WHERE rp.role_id IN (
                 SELECT ur.role_id FROM platform_user_role ur WHERE ur.user_id = :userId
                 UNION

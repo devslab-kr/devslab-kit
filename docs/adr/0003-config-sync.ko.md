@@ -93,6 +93,14 @@ UUID는 환경마다 독립적으로 부여되며 경계를 넘지 않는다.
 - **근거:** 라이브 sync/push 표면은 **dev/staging 편의**다. 운영 설정은 git에 커밋된 번들을
   배포 시 적용(시드 경로)하며, 이는 리뷰를 거친다 — 개발자 노트북에서의 즉석 push가 아니라.
 
+**구현 상태.** "명시적 dev 신호"는 Spring 프로파일 허용 목록
+`devslab.kit.config-sync.allowed-profiles`(기본 `[local, dev]`)이다. `enabled=true`일 때 활성
+프로파일이 목록에 없으면 기동에 실패하고(활성 프로파일이 없어도 실패), `prod` / `production`은
+허용된 프로파일과 함께 켜져 있어도 그 이름이 목록에 직접 들어 있지 않으면 실패한다. export와
+import 모두 `admin.config.sync`를 요구하며, 다른 권한이 이를 대신하지 않고, 최초 관리자
+부트스트랩이 `PLATFORM_ADMIN`에 부여한다. 0.5.0까지는 운영 프로파일 이름 두 개를 막는 차단
+목록이었고 권한 검사가 없었다. 이 결정과 맞지 않아 바로잡았다.
+
 ### 6. 모듈 배치 / wire
 
 - 엔드포인트는 `devslab-kit-admin-api`(`config/ConfigSyncController`); export/import/diff

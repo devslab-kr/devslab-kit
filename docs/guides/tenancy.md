@@ -65,8 +65,25 @@ curl localhost:8080/api/invoices -H 'X-Tenant-Id: acme'
 
 ### Read the current tenant
 
-`TenantContextHolder` holds the tenant bound to the current request (set by the kit
-before your code runs):
+`TenantContextHolder` holds the tenant bound to the current request. In a servlet web
+application the kit registers a filter (`TenantContextFilter`) that runs before Spring
+Security and your controllers: it asks the configured resolver for the tenant, puts it in
+the holder for the duration of the request, and clears the holder when the request ends.
+
+- When the request carries a valid kit bearer token, the kit's JWT filter makes the
+  **token's tenant** the tenant of that request, whatever the resolver said.
+- When the resolver cannot resolve a tenant (it throws, for example because a required
+  header is missing), the request still goes through and the holder is **empty**. Treat an
+  empty holder as an error in tenant-owned code, as the example below does.
+- The holder says **which tenant the request names**. It is not an authorization decision.
+  With the `header` and `subdomain` resolvers the value comes straight from the request,
+  and so it does for any request without a valid kit token, so a caller can name any
+  tenant. The `jwt` resolver reads the tenant from the token without checking that the
+  account still exists or is active. Before you return or change tenant-owned data, check
+  that the signed-in user belongs to that tenant.
+- Outside a web request (a scheduled job, a message listener, a thread you start
+  yourself) nothing populates the holder. Use `TenantResolver`, or `set(...)` and
+  `clear()` it yourself in a `try` / `finally`.
 
 ```java
 // src/main/java/com/example/myapp/InvoiceService.java
@@ -165,5 +182,27 @@ class ApiKeyTenantResolver implements TenantResolver {
 Create / suspend / archive tenants from the admin console's **Tenants** screen
 (or the `tenants` REST endpoint) — see the
 [Admin Console guide](admin-console.md#tenants).
+
+### What suspending a tenant does
+
+Users of a tenant whose status is not `ACTIVE` (suspended or archived) **cannot sign in**:
+`auth/login` answers `401`, and `LocalLoginService` throws `AccountLoginException` with the
+reason `TENANT_NOT_ACTIVE`. The attempt is not counted as a failed password.
+
+Three limits to know about:
+
+- **Existing tokens keep working until they expire** (`identity.jwt.ttl`, 8 hours by
+  default). Suspending a tenant stops new sign-ins; it does not end sessions that are
+  already open. To cut a specific user off at once, lock or disable that account, which
+  takes effect on their next request.
+- The check applies to tenants that are **registered** (present in the tenant table). A
+  tenant id that was never registered, such as the implicit `default` tenant of a
+  single-tenant app that never created a tenant row, is not blocked.
+- For the same reason, **deleting a tenant row does not block its users**: once the row is
+  gone the id looks like one that was never registered. To keep a tenant's users out,
+  suspend or archive it and leave the row in place, or remove their accounts as well.
+
+Your own tenant-scoped endpoints are not gated by tenant status. If a suspended tenant
+must lose access to them as well, check `TenantService.findById(...)` there.
 
 See the [Configuration reference](../reference/configuration.md#tenant) for every key.

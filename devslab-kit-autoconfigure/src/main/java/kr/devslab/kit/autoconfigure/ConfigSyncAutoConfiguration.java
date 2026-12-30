@@ -1,5 +1,7 @@
 package kr.devslab.kit.autoconfigure;
 
+import kr.devslab.kit.access.core.service.GroupRoleService;
+import kr.devslab.kit.access.core.service.GroupService;
 import kr.devslab.kit.access.core.service.PermissionAdminService;
 import kr.devslab.kit.access.core.service.RoleAdminService;
 import kr.devslab.kit.access.core.service.RolePermissionService;
@@ -22,9 +24,10 @@ import org.springframework.core.env.Environment;
  * (export/import a code-keyed config bundle); it is a dev/staging convenience, never a
  * production default.
  *
- * <p>Prototype scope (PR 1): the read-only {@code GET /config/export}. {@code POST /import}
- * (merge + dry-run) and the stronger gating (only under a dev/local profile, fail-fast if
- * enabled in production) follow per the ADR's PR breakdown.
+ * <p>Two gates apply on top of the property. {@link ConfigSyncProductionGuard} lets the
+ * application start only under a profile on {@code devslab.kit.config-sync.allowed-profiles}
+ * (default {@code local}, {@code dev}), and the admin security chain requires the
+ * {@code admin.config.sync} permission for both endpoints.
  */
 @AutoConfiguration(after = AdminApiAutoConfiguration.class)
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
@@ -51,12 +54,15 @@ public class ConfigSyncAutoConfiguration {
             RolePermissionService rolePermissions,
             MenuAdminService menus,
             PlatformUserAccountAdminService userAccounts,
-            UserRoleService userRoles
+            UserRoleService userRoles,
+            GroupService groups,
+            GroupRoleService groupRoles
     ) {
-        return new ConfigImportService(permissions, roles, rolePermissions, menus, userAccounts, userRoles);
+        return new ConfigImportService(
+                permissions, roles, rolePermissions, menus, userAccounts, userRoles, groups, groupRoles);
     }
 
-    /** Refuses to start if config sync is enabled under a production profile (ADR 0003 §5). */
+    /** Refuses to start unless an allowed profile is active (ADR 0003 section 5). */
     @Bean
     ConfigSyncProductionGuard configSyncProductionGuard(Environment environment) {
         return new ConfigSyncProductionGuard(environment);

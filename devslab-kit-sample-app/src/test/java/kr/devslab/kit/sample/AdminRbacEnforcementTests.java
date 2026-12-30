@@ -15,6 +15,7 @@ import kr.devslab.kit.core.id.UserId;
 import kr.devslab.kit.identity.AuthTokenService;
 import kr.devslab.kit.identity.CurrentUser;
 import kr.devslab.kit.identity.UserStatus;
+import kr.devslab.kit.identity.core.service.PlatformUserAccountAdminService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -30,7 +31,9 @@ import org.springframework.context.annotation.Import;
  *   <li><b>allow</b> — the bootstrap admin (seeded with every {@code admin.*} permission on
  *       {@code PLATFORM_ADMIN}) logs in and a protected read endpoint returns 200;</li>
  *   <li><b>deny</b> — an authenticated caller holding <em>no</em> grants gets 403 on the same
- *       endpoint (so authentication alone is not enough — the permission is enforced).</li>
+ *       endpoint (so authentication alone is not enough — the permission is enforced);</li>
+ *   <li><b>unknown account</b> — a correctly signed token whose account does not exist is
+ *       not authenticated at all (401).</li>
  * </ul>
  *
  * The unauthenticated case (401/403 with no token) is covered by
@@ -55,6 +58,9 @@ class AdminRbacEnforcementTests {
     @Autowired
     private AuthTokenService tokenService;
 
+    @Autowired
+    private PlatformUserAccountAdminService userAccounts;
+
     private final HttpClient http = HttpClient.newHttpClient();
 
     @Test
@@ -68,11 +74,23 @@ class AdminRbacEnforcementTests {
 
     @Test
     void authenticatedCallerWithoutThePermissionIsForbidden() throws Exception {
-        // A syntactically valid, correctly signed token (issued by the app's own
-        // AuthTokenService) for a principal that holds no role/group grants — so the
-        // per-request permission resolution finds nothing and the hasAuthority("admin.user.read")
-        // rule denies. The user id is random, hence zero grants in the database.
-        CurrentUser noGrants = new CurrentUser(
+        // A real account that holds no role/group grants: it authenticates, the per-request
+        // permission resolution finds nothing, and the hasAuthority("admin.user.read") rule
+        // denies.
+        String loginId = "no-grants-" + UUID.randomUUID();
+        userAccounts.create(TenantId.of("default"), loginId, null, "a-long-enough-password", "LOCAL");
+        String token = login(loginId, "a-long-enough-password");
+
+        HttpResponse<String> response = getWithToken(USERS, token);
+
+        assertThat(response.statusCode()).isEqualTo(403);
+    }
+
+    @Test
+    void aCorrectlySignedTokenForAnAccountThatDoesNotExistIsNotAuthenticated() throws Exception {
+        // Correctly signed by the app's own AuthTokenService, but there is no such account:
+        // a signature alone is not enough, so this is 401 (sign in again), not 403.
+        CurrentUser ghost = new CurrentUser(
                 UserId.of(UUID.randomUUID()),
                 PublicId.of("pub-nobody"),
                 TenantId.of("default"),
@@ -80,11 +98,11 @@ class AdminRbacEnforcementTests {
                 UserStatus.ACTIVE,
                 Set.of(),
                 false);
-        String token = tokenService.issue(noGrants).value();
+        String token = tokenService.issue(ghost).value();
 
         HttpResponse<String> response = getWithToken(USERS, token);
 
-        assertThat(response.statusCode()).isEqualTo(403);
+        assertThat(response.statusCode()).isEqualTo(401);
     }
 
     @Test

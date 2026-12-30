@@ -14,7 +14,8 @@ When `bootstrap.enabled = true`, on startup the kit **idempotently** creates (if
 absent):
 
 1. the tenant `bootstrap.tenant-id`,
-2. a `PLATFORM_ADMIN` role with the full `admin.*` permission set,
+2. a `PLATFORM_ADMIN` role with the full `admin.*` permission set, including
+   `admin.config.sync` for [config sync](config-sync.md),
 3. an admin user (`bootstrap.admin-login-id`) in that tenant, holding that role.
 
 Idempotent means it's safe to leave on — subsequent boots find the records and do

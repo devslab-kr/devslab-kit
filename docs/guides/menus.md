@@ -142,8 +142,46 @@ onMounted(async () => { roots.value = (await axios.get('/api/nav')).data.roots }
 ## Caching
 
 The per-user tree is cached on the shared [cache](cache.md) (keyed by user id), so
-repeated navigation requests don't recompute it. Editing a user's visible menus
-evicts their entry automatically — you don't manage this.
+repeated navigation requests don't recompute it.
+
+The kit clears the menu cache when something a tree was computed from changes through
+the kit's services (which is what the admin API and console use):
+
+- a menu item is created, updated or deleted;
+- a role or permission is deleted, or a permission is granted to or revoked from a role;
+- a role is assigned to or removed from a user or a group;
+- a user joins or leaves a group, or a group is deleted;
+- a user is deleted;
+- a config sync import is applied.
+
+The whole menu cache is cleared rather than individual users' entries, because one grant
+change can affect any number of users. Eviction runs after the change commits, **once per
+transaction** however many changes the transaction made (a config import clears the cache
+once, not once per grant), and not at all when the transaction rolls back.
+
+Limits:
+
+- With `cache.type: in-memory`, eviction clears the node that made the change. Other
+  nodes keep their entries until they expire. Run more than one node on `redis`.
+- Rows changed directly in the database, or through repositories instead of the kit's
+  services, do not evict anything.
+- If you construct the kit's services yourself with their older constructors (without an
+  `ApplicationEventPublisher`), they do not announce changes and nothing is evicted.
+- A menu request that started before a change committed can store the tree it built from
+  the old state just after the cache was cleared. That entry stays until the next change
+  or until it expires.
+
+The tree is filtered by the permissions of the **user passed to `menusFor(user)`**, not
+by whoever is signed in on the calling thread. A custom `PermissionChecker` must
+implement `permissionCodesOf(UserId)` for this; the default method throws
+`UnsupportedOperationException` so that a missing implementation cannot silently answer
+for the wrong user. The application logs a warning at startup when the `PermissionChecker`
+bean does not implement it.
+
+A menu cannot be its own ancestor. `MenuAdminService.replace` refuses to move a menu under
+itself or under one of its descendants, and a config import refuses a bundle whose
+`parentCode`s form a loop: the tree is built from the roots down, so menus in a loop, and
+everything below them, would never be shown.
 
 !!! note "Direction of dependency"
     Menus may reference permissions, but permissions know nothing about menus — the

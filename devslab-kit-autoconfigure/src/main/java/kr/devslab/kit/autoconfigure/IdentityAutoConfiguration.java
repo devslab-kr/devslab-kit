@@ -11,13 +11,17 @@ import kr.devslab.kit.identity.core.service.JjwtAuthTokenService;
 import kr.devslab.kit.identity.core.service.LocalLoginService;
 import kr.devslab.kit.identity.core.service.PlatformUserAccountService;
 import kr.devslab.kit.identity.core.service.SelfServicePasswordService;
+import kr.devslab.kit.identity.core.service.TokenAccountVerifier;
+import kr.devslab.kit.tenant.TenantService;
 import jakarta.persistence.EntityManager;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
+import org.springframework.core.env.Environment;
 
 @AutoConfiguration(afterName = {
         "org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration",
@@ -51,7 +55,8 @@ public class IdentityAutoConfiguration {
             PasswordHasher passwordHasher,
             ApplicationEventPublisher eventPublisher,
             Clock clock,
-            DevslabKitProperties properties
+            DevslabKitProperties properties,
+            ObjectProvider<TenantService> tenantService
     ) {
         DevslabKitProperties.Identity identity = properties.getIdentity();
         return new LocalLoginService(
@@ -60,7 +65,10 @@ public class IdentityAutoConfiguration {
                 eventPublisher,
                 clock,
                 identity.getMaxFailedAttempts(),
-                identity.getLockoutDuration()
+                identity.getLockoutDuration(),
+                // Refuses sign-in for a suspended or archived tenant. Absent only when the
+                // tenant module is switched off.
+                tenantService.getIfAvailable()
         );
     }
 
@@ -80,6 +88,13 @@ public class IdentityAutoConfiguration {
         return new SelfServicePasswordService(repository, passwordHasher, clock);
     }
 
+    /** Per-request check that the account behind a verified token is still allowed to use it. */
+    @Bean
+    @ConditionalOnMissingBean
+    public TokenAccountVerifier tokenAccountVerifier(JpaPlatformUserAccountRepository repository, Clock clock) {
+        return new TokenAccountVerifier(repository, clock);
+    }
+
     @Bean
     @ConditionalOnMissingBean
     public CurrentUserProvider currentUserProvider() {
@@ -88,8 +103,18 @@ public class IdentityAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    public AuthTokenService authTokenService(Clock clock, DevslabKitProperties properties) {
+    public AuthTokenService authTokenService(Clock clock, DevslabKitProperties properties, Environment environment) {
         DevslabKitProperties.Identity.Jwt jwt = properties.getIdentity().getJwt();
-        return new JjwtAuthTokenService(jwt.getSecret(), jwt.getTtl(), jwt.getIssuer(), clock);
+        String secret = JwtSecretValidator.requireUsable(jwt.getSecret(), environment);
+        return new JjwtAuthTokenService(secret, jwt.getTtl(), jwt.getIssuer(), clock);
+    }
+
+    /**
+     * Kept for code that builds the token service by hand. Without an {@link Environment}
+     * the active profiles are unknown, so the documented example secrets are not refused
+     * under a production profile; every other check still applies.
+     */
+    public AuthTokenService authTokenService(Clock clock, DevslabKitProperties properties) {
+        return authTokenService(clock, properties, null);
     }
 }

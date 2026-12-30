@@ -77,7 +77,8 @@ public class DevslabKitBootstrapRunner implements ApplicationRunner {
             new PermissionSeed("admin.policy.test", "Run policy dry-run via /admin/api/v1/policies/test"),
             new PermissionSeed("admin.audit.read", "Read audit logs with filters + paging"),
             new PermissionSeed("admin.diagnostics.run", "Run diagnostics probes (login-test, permission-check, menu-visibility)"),
-            new PermissionSeed("admin.settings.read", "Read DevslabKitProperties via /admin/api/v1/settings")
+            new PermissionSeed("admin.settings.read", "Read DevslabKitProperties via /admin/api/v1/settings"),
+            new PermissionSeed("admin.config.sync", "Export and import the config bundle via /admin/api/v1/config (ADR 0003)")
     );
 
     private final DevslabKitProperties.Bootstrap props;

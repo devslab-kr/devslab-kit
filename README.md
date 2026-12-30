@@ -53,7 +53,7 @@ specific product's domain.
 | **Cache** | A pluggable cache — `in-memory`, `redis`, or `none`. The Redis backend owns JSON serialization, so you never implement `Serializable` or wire a serializer (ADR 0002). The per-user menu cache rides this shared manager. |
 | **First-admin bootstrap** | Idempotently provisions a tenant, a `PLATFORM_ADMIN` role, the `admin.*` permissions, and an admin user on first boot — opt-in and property-driven (ADR 0001). |
 | **Admin REST API** | `/admin/api/v1/**` for every entity above, plus diagnostics and a live settings view. |
-| **Config sync** | Promote definitional config (permissions, roles, menus) — and, opt-in, users — across environments as a code-keyed export/import bundle: `merge` or `mirror`, dry-run first. Off by default, refused under a production profile (ADR 0003). |
+| **Config sync** | Promote definitional config (permissions, roles, menus) — and, opt-in, users — across environments as a code-keyed export/import bundle: `merge` or `mirror`, dry-run first. Off by default, starts only under an allowed profile (`local` / `dev` unless you list others), and needs the `admin.config.sync` permission (ADR 0003). |
 | **OpenAPI / Swagger UI** | Bundled in the starter — `/swagger-ui` comes up with the admin API grouped, no wiring. Toggle off with `openapi.enabled=false`, or `exclude` the springdoc dependency to drop the jar. |
 | **Override-friendly** | Every default bean is `@ConditionalOnMissingBean` — replace any piece by declaring your own. |
 | **GraalVM Native** | Reflection-heavy patterns are avoided; the sample app verifies `nativeCompile`. |
@@ -115,7 +115,7 @@ devslab:
       default-tenant-id: default
     identity:
       jwt:
-        secret: ${DEVSLAB_JWT_SECRET}   # 32+ bytes for HS256 — set in prod
+        secret: ${DEVSLAB_JWT_SECRET}   # 32+ bytes for HS256 — required in every environment
         ttl: PT8H
       max-failed-attempts: 5            # lock the account after N failures
       lockout-duration: PT15M
@@ -144,7 +144,7 @@ All keys are under the `devslab.kit.*` prefix. Defaults shown.
 | `tenant.mode` | `single` | `single` or `multi`. |
 | `tenant.default-tenant-id` | `default` | Tenant used in single mode / as fallback. |
 | `tenant.resolver` | `fixed` | `fixed` · `header` · `jwt` · `subdomain`. |
-| `identity.jwt.secret` | — | 32+ byte HS256 key. **Required in production.** |
+| `identity.jwt.secret` | — | 32+ byte HS256 key. **Required: there is no default, and the application does not start without it.** |
 | `identity.jwt.issuer` | `devslab-kit` | JWT `iss` claim. |
 | `identity.jwt.ttl` | `PT8H` | Token lifetime (ISO-8601 duration). |
 | `identity.max-failed-attempts` | `5` | Lock the account after this many failures. |
@@ -159,7 +159,7 @@ All keys are under the `devslab.kit.*` prefix. Defaults shown.
 | `bootstrap.enabled` | `false` | Provision the first admin on first boot. |
 | `bootstrap.admin-login-id` | `admin` | First admin login id. |
 | `bootstrap.admin-password` | — | Blank → a strong random one is logged once. |
-| `bootstrap.must-change-password` | `true` | Force a rotation on first login. |
+| `bootstrap.must-change-password` | `true` | Flag the seeded admin as needing a new password. The bundled console enforces it; the API itself does not (see the configuration reference). |
 | `openapi.enabled` | `true` | Expose Swagger UI / OpenAPI (springdoc is bundled in the starter). Set `false` to disable (e.g. in production). |
 | `openapi.title` | `devslab-kit Admin API` | Title shown in the OpenAPI doc / Swagger UI. |
 

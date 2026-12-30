@@ -17,6 +17,7 @@ import kr.devslab.kit.access.core.service.GroupRoleService;
 import kr.devslab.kit.access.core.service.GroupService;
 import kr.devslab.kit.access.core.service.PermissionGrantQueryService;
 import kr.devslab.kit.access.core.service.RolePermissionService;
+import kr.devslab.kit.access.core.service.UserAccessCleanupListener;
 import kr.devslab.kit.access.core.service.UserRoleService;
 import kr.devslab.kit.access.policy.Policy;
 import kr.devslab.kit.access.policy.PolicyEvaluator;
@@ -26,6 +27,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 
 @AutoConfiguration(afterName = {
@@ -43,32 +45,63 @@ public class AccessAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    public UserRoleService userRoleService(JpaPlatformUserRoleRepository repository, Clock clock) {
-        return new UserRoleService(repository, clock);
+    public UserRoleService userRoleService(
+            JpaPlatformUserRoleRepository repository,
+            Clock clock,
+            ApplicationEventPublisher eventPublisher
+    ) {
+        return new UserRoleService(repository, clock, eventPublisher);
     }
 
     @Bean
     @ConditionalOnMissingBean
-    public RolePermissionService rolePermissionService(JpaPlatformRolePermissionRepository repository, Clock clock) {
-        return new RolePermissionService(repository, clock);
+    public RolePermissionService rolePermissionService(
+            JpaPlatformRolePermissionRepository repository,
+            Clock clock,
+            ApplicationEventPublisher eventPublisher
+    ) {
+        return new RolePermissionService(repository, clock, eventPublisher);
     }
 
     @Bean
     @ConditionalOnMissingBean
-    public GroupService groupService(JpaPlatformGroupRepository repository, Clock clock) {
-        return new GroupService(repository, clock);
+    public GroupService groupService(
+            JpaPlatformGroupRepository repository,
+            Clock clock,
+            ApplicationEventPublisher eventPublisher
+    ) {
+        return new GroupService(repository, clock, eventPublisher);
     }
 
     @Bean
     @ConditionalOnMissingBean
-    public GroupMembershipService groupMembershipService(JpaPlatformUserGroupRepository repository, Clock clock) {
-        return new GroupMembershipService(repository, clock);
+    public GroupMembershipService groupMembershipService(
+            JpaPlatformUserGroupRepository repository,
+            Clock clock,
+            ApplicationEventPublisher eventPublisher
+    ) {
+        return new GroupMembershipService(repository, clock, eventPublisher);
     }
 
     @Bean
     @ConditionalOnMissingBean
-    public GroupRoleService groupRoleService(JpaPlatformGroupRoleRepository repository, Clock clock) {
-        return new GroupRoleService(repository, clock);
+    public GroupRoleService groupRoleService(
+            JpaPlatformGroupRoleRepository repository,
+            Clock clock,
+            ApplicationEventPublisher eventPublisher
+    ) {
+        return new GroupRoleService(repository, clock, eventPublisher);
+    }
+
+    /** Removes a deleted user's role assignments and group memberships (see {@code UserAccountDeletedEvent}). */
+    @Bean
+    @ConditionalOnMissingBean
+    public UserAccessCleanupListener userAccessCleanupListener(
+            JpaPlatformUserRoleRepository userRoles,
+            JpaPlatformUserGroupRepository userGroups,
+            ApplicationEventPublisher eventPublisher
+    ) {
+        return new UserAccessCleanupListener(userRoles, userGroups, eventPublisher);
     }
 
     @Bean
