@@ -27,7 +27,7 @@ kit은 `/admin/api/v1` 아래에 관리 API를 노출합니다. 동반
 ```bash
 curl -s localhost:8080/admin/api/v1/auth/login \
   -H 'Content-Type: application/json' \
-  -d '{"tenantId":"default","loginId":"admin","password":"…"}'
+  -d '{"tenantId":"default","loginId":"admin","rawPassword":"…"}'
 # → { "token": "<jwt>", "mustChangePassword": false, ... }
 ```
 
