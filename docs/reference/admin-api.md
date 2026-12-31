@@ -27,7 +27,7 @@ All endpoints except `bootstrap/status` require a bearer token. Obtain one from
 ```bash
 curl -s localhost:8080/admin/api/v1/auth/login \
   -H 'Content-Type: application/json' \
-  -d '{"tenantId":"default","loginId":"admin","password":"…"}'
+  -d '{"tenantId":"default","loginId":"admin","rawPassword":"…"}'
 # → { "token": "<jwt>", "mustChangePassword": false, ... }
 ```
 
